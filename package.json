@@ -1,0 +1,23 @@
+{
+  "name": "@vipasana-ai/marketplace-scout",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "test": "npm run build && node --import tsx --test test/*.test.ts",
+    "bundle": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  }
+}
