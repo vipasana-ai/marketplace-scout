@@ -2,8 +2,8 @@
   "manifest_version": "0.3",
   "name": "marketplace-scout",
   "display_name": "Marketplace Scout",
-  "version": "0.2.0",
-  "description": "Prepare a Facebook Marketplace search and compare listings you choose to share. Local clipboard paste, no login or extra connector required by Scout.",
+  "version": "0.3.0",
+  "description": "Automatic public Facebook Marketplace searches in Santiago, Chile. Uses installed Google Chrome in a temporary profile. Compare listings and track CLP prices locally.",
   "author": {
     "name": "VIPA"
   },

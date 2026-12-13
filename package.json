@@ -1,6 +1,6 @@
 {
   "name": "@vipasana-ai/marketplace-scout",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,13 +10,13 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "playwright-core": "^1.66.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "esbuild": "^0.28.2",
     "fflate": "^0.8.4",
-    "playwright-core": "^1.66.0",
     "prettier": "^3.10.2",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2"

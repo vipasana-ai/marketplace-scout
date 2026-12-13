@@ -8,6 +8,17 @@ const batch = z.array(listing.strict()).min(1).max(50);
 type Batch = z.infer<typeof batch>;
 const sessions = new Map<string, { items?: Batch; close: () => void }>();
 const lifetime = 15 * 60_000;
+export function remember(items: Batch) {
+  const key = randomUUID();
+  if (sessions.size >= 50)
+    throw Error("search_limit: Wait for old searches to expire.");
+  sessions.set(key, { items, close: () => {} });
+  setTimeout(() => sessions.delete(key), lifetime).unref();
+  return {
+    search_id: key,
+    items: items.map((x) => ({ ...x, url: link(x.id) })),
+  };
+}
 export function results(searchId: string) {
   const session = sessions.get(searchId);
   if (!session)
@@ -22,7 +33,7 @@ export async function startSearch(options: {
   location?: string;
   max_price_clp?: number;
 }) {
-  if (sessions.size >= 10)
+  if ([...sessions.values()].filter((s) => !s.items).length >= 10)
     throw Error("search_limit: Finish an open search or wait for expiry.");
   const searchId = randomUUID();
   const path = "/" + randomBytes(32).toString("hex");

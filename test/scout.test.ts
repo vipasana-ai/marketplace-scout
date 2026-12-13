@@ -1,8 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { unzipSync } from "fflate";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -24,13 +30,18 @@ test("exclude placeholder prices and duplicate IDs", () => {
 test("isolated packaged server", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "scout-"));
   const archive = unzipSync(readFileSync("marketplace-scout.mcpb"));
-  assert.deepEqual(Object.keys(archive).sort(), [
-    "THIRD_PARTY_NOTICES.txt",
-    "manifest.json",
-    "server.cjs",
-  ]);
+  assert.deepEqual(
+    Object.keys(archive)
+      .filter((k) => !k.startsWith("node_modules/playwright-core/"))
+      .sort(),
+    ["THIRD_PARTY_NOTICES.txt", "manifest.json", "server.cjs"],
+  );
   const entry = join(home, "server.cjs");
-  writeFileSync(entry, archive["server.cjs"]);
+  for (const [path, bytes] of Object.entries(archive)) {
+    assert.ok(!path.includes("..") && !path.startsWith("/"));
+    mkdirSync(dirname(join(home, path)), { recursive: true });
+    writeFileSync(join(home, path), bytes);
+  }
   const client = new Client({ name: "test", version: "1" });
   t.after(async () => {
     await client.close();
@@ -43,14 +54,34 @@ test("isolated packaged server", async (t) => {
       env: { HOME: home, USERPROFILE: home },
     }),
   );
-  assert.equal((await client.listTools()).tools.length, 9);
+  assert.equal((await client.listTools()).tools.length, 11);
   async function call(name: string, args: Record<string, unknown>) {
     const r = await client.callTool({ name, arguments: args });
     const body = (r.content as { text: string }[])[0].text;
     if (r.isError) throw Error(body);
     return JSON.parse(body);
   }
-  const search = await call("search_listings", {
+  if (process.env.SCOUT_TEST_LIVE) {
+    const live = await call("search_listings", { query: "DDJ 400", limit: 5 });
+    assert.ok(live.items.length > 0);
+    const first = live.items[0];
+    const detail = await call("refresh_listing", {
+      id: first.id,
+      search_price_clp: first.price_clp,
+    });
+    assert.equal(detail.item.id, first.id);
+    assert.equal(
+      (await call("compare_listings", { search_id: live.search_id })).length,
+      live.items.length,
+    );
+    t.diagnostic(
+      "Observed " +
+        live.observed +
+        " listings. Detail price " +
+        detail.price_status,
+    );
+  }
+  const search = await call("manual_search", {
     query: "<script>alert(123)</script>&test",
     location: "Example",
     max_price_clp: 6000,

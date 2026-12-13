@@ -25,7 +25,7 @@ test(
       const r = await client.callTool({ name, arguments: args });
       return JSON.parse((r.content as { text: string }[])[0].text);
     }
-    const data = await call("search_listings", {
+    const data = await call("manual_search", {
       query: "A & B",
       location: "Town",
     });
