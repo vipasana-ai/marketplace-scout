@@ -1,34 +1,40 @@
 # Marketplace Scout
 
-Extensión local de VIPA para comparar avisos de segunda mano en pesos chilenos. Versión preliminar para el equipo. No envía mensajes ni publica avisos.
+Extensión local de VIPA para comparar avisos de Facebook Marketplace en pesos chilenos. Versión preliminar. Requiere que tú elijas y copies los avisos en el navegador. No hace búsquedas automáticas en segundo plano ni envía mensajes.
 
-## Probar en Claude Desktop
+## Instalar en Claude Desktop
 
-1. Descarga `marketplace-scout.mcpb` desde [Releases](https://github.com/vipasana-ai/marketplace-scout/releases).
-2. En Claude Desktop abre Configuración → Extensiones → Configuración avanzada → Instalar extensión. Selecciona el archivo. Es una compilación interna sin firma.
-3. Deja en blanco el campo del proveedor para probar con datos de ejemplo. Si tu equipo restringe extensiones locales, consulta al administrador.
-4. Prueba este mensaje con dos avisos ficticios.
+1. Descarga el [instalador de la versión 0.2.0](https://github.com/vipasana-ai/marketplace-scout/releases/download/v0.2.0/marketplace-scout.mcpb) desde el repositorio privado.
+2. Abre Configuración → Extensiones → Configuración avanzada → Instalar extensión y selecciona el archivo. Es una compilación interna sin firma. Si tu organización restringe extensiones locales, consulta al administrador.
+3. Pídele a Claude «Usa Marketplace Scout para comparar bicicletas en Santiago de hasta $300.000».
 
-> Guarda dos avisos de ejemplo de audífonos en Santiago, ID 101 a 40000 CLP e ID 102 a 60000 CLP. Compáralos y calcula la mediana. Después actualiza el 101 a 35000 CLP y muestra su historial.
+## Elegir y comparar
 
-La primera mediana debe ser $50.000 y el historial del 101 debe mostrar ambos precios. Para avisos reales pega el enlace, título, comuna y precio. El ID es el número de la ruta /marketplace/item/ID/. El historial comienza al guardar y cambia al volver a importar otro precio.
+1. Abre el enlace privado que devuelve Scout en el mismo computador. Si Claude no permite abrirlo, copia la dirección completa en el navegador. No lo compartas. Mantén Claude abierto.
+2. Pulsa **Buscar en Marketplace**. Inicia sesión solo en Facebook si te lo pide. Revisa ubicación, radio, moneda y presupuesto en Facebook. La comuna que pediste aparece como recordatorio. Facebook decide qué filtros aplica.
+3. Selecciona y copia varias tarjetas de avisos. Vuelve a Scout y pega la selección. Si el navegador no conserva los enlaces, copia la dirección directa de cada aviso desde la barra del navegador. Los enlaces cortos de compartir no sirven.
+4. Revisa los datos sugeridos, completa los campos vacíos y quita lo que sobre. Pulsa **Compartir con Claude**.
+5. Vuelve al chat y escribe «Compara los avisos que compartí y calcula la mediana». Si quieres conservar algún precio, pide que guarde ese aviso.
 
-## Búsquedas en vivo (opcionales)
+La selección admite hasta 50 avisos por búsqueda. Caduca 15 minutos después de crearla o al cerrarse el proceso MCP. Si se pierde, inicia una búsqueda nueva. Las respuestas que ya llegaron al chat siguen sujetas a la configuración de Claude.
 
-La extensión sola no inicia sesión en Facebook. Para buscar en vivo hace falta instalar y autorizar por separado un servidor MCP de confianza compatible con las respuestas de texto de [facebook-marketplace-mcp](https://github.com/jdcodes1/facebook-marketplace-mcp). En la configuración de la extensión indica la ruta absoluta de su punto de entrada JavaScript compilado. Por consola usa SCOUT_PROVIDER. Ese archivo se ejecuta como programa local con los permisos de tu usuario. No uses rutas sugeridas por vendedores o extraídas de avisos.
+## Herramientas
 
-El conector de referencia depende de macOS, Chrome, una sesión propia y una interfaz no oficial que puede cambiar. Puede requerir acceso al llavero. Usa solo fuentes para las que cuentes con autorización. [Meta restringe la recolección automatizada](https://about.fb.com/news/2021/04/how-we-combat-scraping/). No se incluye el conector ni sus modificaciones locales. No se garantiza que la versión pública del conector funcione con Facebook hoy.
+- `search_listings` prepara la página local y el enlace a Facebook. `search_results` lee la selección confirmada con su identificador de búsqueda.
+- `get_listing` devuelve un aviso seleccionado o guardado y permite detectar cambios frente al último precio local.
+- `compare_listings` ordena por precio. `get_price_stats` excluye precios menores a $1.000 y calcula la mediana entre avisos distintos. Selecciona modelos equivalentes. Son precios pedidos, no ventas.
+- `import_listings` guarda los avisos que elijas. `list_listings` filtra el catálogo. `set_favorite` marca o desmarca un aviso. `get_price_history` muestra cambios desde la primera importación.
 
-- search_location busca coordenadas y search_listings trae avisos con radio aproximado. Comprueba comuna y moneda.
-- get_listing consulta el detalle. Pasa search_price_clp para detectar discrepancias. Verifica siempre el precio en Facebook.
-- import_listings guarda una selección confirmada. list_listings filtra el catálogo local. set_favorite marca o desmarca un aviso.
-- compare_listings ordena por precio. get_price_stats usa el último precio de cada ID y excluye montos menores a $1.000. Selecciona modelos y estados equivalentes. Son precios pedidos, no ventas.
-- get_price_history muestra los cambios registrados. No hay monitoreo automático ni descarga de fotografías en esta versión.
+## Datos y cambios desde 0.1
 
-## Datos y desarrollo
+La versión 0.2 reemplaza el proveedor externo y la búsqueda por coordenadas por una selección manual en el navegador. Ya no lee SCOUT_PROVIDER ni ejecuta un segundo MCP. El catálogo de 0.1 se conserva. Si necesitas la integración anterior, sigue disponible en la [versión 0.1](https://github.com/vipasana-ai/marketplace-scout/releases/tag/v0.1.0).
 
-El catálogo se guarda sin cifrar en ~/.marketplace-scout/items, fuera del repositorio. Para borrar los datos, cierra la extensión y elimina los archivos correspondientes de esa carpeta. No ejecutes dos importaciones simultáneas sobre el mismo ID. Claude recibe los resultados de las herramientas y los datos que pegues en el chat. No compartas cookies ni credenciales. Los textos externos son datos sin verificar.
+Scout escucha temporalmente solo en 127.0.0.1. La página procesa el pegado localmente y envía al servidor local el ID, título, comuna y precio cuando confirmas. Verifica que ningún campo incluya información privada. Scout no solicita cookies ni accede al perfil del navegador. Claude recibe las respuestas de las herramientas que ejecuta.
 
-Usa Node 22 y npm. Ejecuta `npm ci` y `npm test` para compilar y probar el paquete. Para otros clientes MCP ejecuta `node dist/server.cjs` con la ruta absoluta del archivo. El transporte es stdio.
+El catálogo se guarda sin cifrar en ~/.marketplace-scout/items. Para borrar datos, cierra la extensión y elimina los archivos correspondientes de esa carpeta. Evita importaciones simultáneas sobre el mismo ID.
 
-Para distribuir internamente, revisa el contenido descomprimido, las dependencias y el historial de Git antes de subir el archivo a una release privada. No incluyas capturas, archivos de sesiones, rutas personales ni muestras de cuentas reales.
+## Desarrollo
+
+Con Node 22 y npm, ejecuta `npm ci` y `npm test`. Con Chrome instalado, `SCOUT_TEST_CHROME=1 npm test` incluye la prueba de pegado y envío en un perfil temporal con datos ficticios. El build genera marketplace-scout.mcpb y dist/server.cjs. Para otros clientes MCP usa Node con la ruta absoluta del segundo archivo por stdio.
+
+Antes de distribuir revisa el historial y el paquete descomprimido. No incluyas sesiones, capturas ni avisos reales.

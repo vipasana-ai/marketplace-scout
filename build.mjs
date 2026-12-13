@@ -1,7 +1,15 @@
 import { build } from "esbuild";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { zipSync } from "fflate";
+const browser = await build({
+  entryPoints: ["src/browser.ts"],
+  bundle: true,
+  platform: "browser",
+  write: false,
+  target: "es2020",
+});
 const result = await build({
+  define: { SCOUT_BROWSER: JSON.stringify(browser.outputFiles[0].text) },
   metafile: true,
   entryPoints: ["src/main.ts"],
   bundle: true,
