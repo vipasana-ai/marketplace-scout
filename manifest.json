@@ -2,8 +2,8 @@
   "manifest_version": "0.3",
   "name": "marketplace-scout",
   "display_name": "Marketplace Scout",
-  "version": "0.3.0",
-  "description": "Automatic public Facebook Marketplace searches in Santiago, Chile. Uses installed Google Chrome in a temporary profile. Compare listings and track CLP prices locally.",
+  "version": "0.4.0",
+  "description": "Search Facebook Marketplace with your own Facebook login from Google Chrome on macOS: listings by place and radius, listing details, saved search monitors, price comparison and price history.",
   "author": {
     "name": "VIPA"
   },
@@ -14,7 +14,24 @@
       "command": "node",
       "args": [
         "${__dirname}/server.cjs"
-      ]
+      ],
+      "env": {
+        "CHROME_PROFILE": "${user_config.chrome_profile}"
+      }
     }
+  },
+  "user_config": {
+    "chrome_profile": {
+      "type": "string",
+      "title": "Chrome profile",
+      "description": "Chrome profile folder where you are logged into Facebook (Default, Profile 1, ...).",
+      "default": "Default",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "darwin"
+    ]
   }
 }

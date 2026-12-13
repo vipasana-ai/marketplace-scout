@@ -16,12 +16,12 @@ export const listing = z.object({
   id,
   title: z.string().trim().min(1).max(250),
   location: z.string().trim().min(1).max(150),
-  price_clp: z.number().int().positive().max(1e12),
+  price: z.number().positive().max(1e12),
 });
 type Listing = z.infer<typeof listing>;
 type Entry = Listing & {
   favorite: boolean;
-  history: { at: string; price_clp: number }[];
+  history: { at: string; price: number }[];
 };
 const dir = join(homedir(), ".marketplace-scout", "items");
 export const link = (value: string) =>
@@ -40,8 +40,8 @@ export function save(entry: Entry) {
 export function record(item: Listing) {
   const previous = get(item.id);
   const history = previous?.history ?? [];
-  if (previous?.price_clp !== item.price_clp)
-    history.push({ at: new Date().toISOString(), price_clp: item.price_clp });
+  if (previous?.price !== item.price)
+    history.push({ at: new Date().toISOString(), price: item.price });
   save({ ...item, history, favorite: previous?.favorite ?? false });
 }
 export function summary({ history, ...item }: Entry) {
@@ -53,21 +53,22 @@ export function all() {
     .filter((f) => /^\d+\.json$/.test(f))
     .map((f) => summary(get(f.slice(0, -5))!));
 }
-export function stats(items: Listing[]) {
+export function stats(items: Listing[], minimum = 1000) {
   const sorted = [
-    ...new Map(items.map((item) => [item.id, item.price_clp])).values(),
+    ...new Map(items.map((item) => [item.id, item.price])).values(),
   ]
-    .filter((p) => p >= 1000)
+    .filter((p) => p >= minimum)
     .sort((a, b) => a - b);
   if (!sorted.length)
     throw Error(
-      "no_comparable_prices: Select listings priced at 1000 CLP or more.",
+      "no_comparable_prices: Select listings priced at " + minimum + " or more.",
     );
   const mid = Math.floor(sorted.length / 2);
   return {
-    currency: "CLP",
     basis:
-      "Latest imported asking price per ID, excluding prices below 1000 CLP. Not completed sales.",
+      "Latest asking price per ID in the listings' own currency, excluding prices below " +
+      minimum +
+      " (placeholders like $1). Asking prices, not completed sales.",
     count: sorted.length,
     min: sorted[0],
     median: (sorted[mid] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2,

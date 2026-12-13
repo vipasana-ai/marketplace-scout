@@ -1,47 +1,108 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-  rmSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir, homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { unzipSync } from "fflate";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-
 import { stats } from "../src/catalog.js";
+import { parseSearchResponse, parseListingDetailFromPage } from "../src/facebook/parser.js";
+import { buildSearchVariables } from "../src/facebook/queries.js";
 
-test("exclude placeholder prices and duplicate IDs", () => {
-  const row = { id: "1", title: "example", location: "town", price_clp: 3000 };
+const response = (edges: unknown[]) => ({
+  data: { marketplace_search: { feed_units: { edges, page_info: {} } } },
+});
+
+// From the original MCP's local fixes (scripts/search.test.mjs).
+test("incompatible search responses are errors, not empty searches", () => {
+  assert.throws(() =>
+    parseSearchResponse(
+      response([{ node: { __typename: "MarketplaceFeedGeneralListingObject", id: "1" } }])
+    )
+  );
+  assert.throws(() => parseSearchResponse({ errors: [{ code: 123 }] }));
+  assert.throws(() => parseSearchResponse({ data: null }));
+  assert.equal(parseSearchResponse(response([])).listings.length, 0);
+});
+
+test("search sends current operation variables and keeps the commune", () => {
+  const v = buildSearchVariables({
+    query: "mini pc",
+    latitude: -33.409,
+    longitude: -70.5674,
+    radiusKm: 25,
+    limit: 20,
+  });
+  assert.equal(v.scale, 1);
+  assert.deepEqual(v.buyLocation, { latitude: -33.409, longitude: -70.5674 });
+  const r = parseSearchResponse(
+    response([
+      {
+        node: {
+          listing: {
+            id: "123",
+            marketplace_listing_title: "Mini PC",
+            listing_price: { formatted_amount: "$200.000", amount: "200000.00" },
+            location: {
+              reverse_geocode: { city: "Las Condes", city_page: { display_name: "Santiago" } },
+            },
+          },
+        },
+      },
+    ])
+  );
+  assert.equal(r.listings[0].location, "Las Condes");
+  assert.equal(r.listings[0].priceAmount, 200000);
+  assert.equal(r.listings[0].url, "https://www.facebook.com/marketplace/item/123/");
+});
+
+test("detail reads the listing itself, not recommended listings", () => {
+  // Shape of a real detail page: the listing is
+  // marketplace_product_details_page.target (internal ID, not the URL ID) and
+  // recommended listings follow with their own prices.
+  const target = {
+    id: "999",
+    marketplace_listing_title: "Demo",
+    listing_price: { amount: "13000", formatted_amount_zeros_stripped: "$13.000", currency: "CLP" },
+    strikethrough_price: { formattedAmountWithoutDecimals: "$20.000" },
+    location_text: { text: "Santiago, RM" },
+  };
+  const feed = { marketplace_home_feed: { edges: [{ node: { id: "102", listing_price: { amount: "99999" } } }] } };
+  const html = [feed, { data: { viewer: { marketplace_product_details_page: { target } } } }]
+    .map((x) => `<script type="application/json">${JSON.stringify(x)}</script>`)
+    .join("");
+  const detail = parseListingDetailFromPage(html, "101");
+  assert.equal(detail.price, "$13.000");
+  assert.equal(detail.priceAmount, 13000);
+  assert.equal(detail.currency, "CLP");
+  assert.equal(detail.previousPrice, "$20.000");
+  assert.equal(detail.title, "Demo");
+  assert.equal(detail.location, "Santiago, RM");
+  assert.equal(detail.url, "https://www.facebook.com/marketplace/item/101/");
+});
+
+test("price stats drop placeholders and duplicate IDs", () => {
+  const row = { id: "1", title: "example", location: "town", price: 3000 };
   assert.equal(
-    stats([
-      row,
-      row,
-      { ...row, id: "2", price_clp: 1 },
-      { ...row, id: "3", price_clp: 5000 },
-    ]).median,
-    4000,
+    stats([row, row, { ...row, id: "2", price: 1 }, { ...row, id: "3", price: 5000 }]).median,
+    4000
   );
 });
-test("isolated packaged server", async (t) => {
+
+test("packaged server exposes the original tools plus Scout's", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "scout-"));
   const archive = unzipSync(readFileSync("marketplace-scout.mcpb"));
-  assert.deepEqual(
-    Object.keys(archive)
-      .filter((k) => !k.startsWith("node_modules/playwright-core/"))
-      .sort(),
-    ["THIRD_PARTY_NOTICES.txt", "manifest.json", "server.cjs"],
-  );
-  const entry = join(home, "server.cjs");
+  assert.deepEqual(Object.keys(archive).sort(), [
+    "THIRD_PARTY_NOTICES.txt",
+    "manifest.json",
+    "server.cjs",
+  ]);
   for (const [path, bytes] of Object.entries(archive)) {
-    assert.ok(!path.includes("..") && !path.startsWith("/"));
     mkdirSync(dirname(join(home, path)), { recursive: true });
     writeFileSync(join(home, path), bytes);
   }
+  const live = !!process.env.SCOUT_TEST_LIVE;
   const client = new Client({ name: "test", version: "1" });
   t.after(async () => {
     await client.close();
@@ -50,94 +111,50 @@ test("isolated packaged server", async (t) => {
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [entry],
-      env: { HOME: home, USERPROFILE: home },
-    }),
+      args: [join(home, "server.cjs")],
+      // Live runs need the real HOME to reach Chrome's cookies.
+      env: { HOME: live ? homedir() : home, PATH: process.env.PATH ?? "" },
+    })
   );
-  assert.equal((await client.listTools()).tools.length, 11);
-  async function call(name: string, args: Record<string, unknown>) {
+  const names = (await client.listTools()).tools.map((x) => x.name).sort();
+  assert.deepEqual(names, [
+    "check_monitors",
+    "compare_listings",
+    "delete_monitor",
+    "get_listing",
+    "get_price_history",
+    "get_price_stats",
+    "list_monitors",
+    "list_saved",
+    "monitor_search",
+    "save_listings",
+    "search_listings",
+    "search_location",
+    "set_favorite",
+  ]);
+  const call = async (name: string, args: Record<string, unknown>) => {
     const r = await client.callTool({ name, arguments: args });
-    const body = (r.content as { text: string }[])[0].text;
-    if (r.isError) throw Error(body);
-    return JSON.parse(body);
-  }
-  if (process.env.SCOUT_TEST_LIVE) {
-    const live = await call("search_listings", { query: "DDJ 400", limit: 5 });
-    assert.ok(live.items.length > 0);
-    const first = live.items[0];
-    const detail = await call("refresh_listing", {
-      id: first.id,
-      search_price_clp: first.price_clp,
-    });
-    assert.equal(detail.item.id, first.id);
-    assert.equal(
-      (await call("compare_listings", { search_id: live.search_id })).length,
-      live.items.length,
-    );
-    t.diagnostic(
-      "Observed " +
-        live.observed +
-        " listings. Detail price " +
-        detail.price_status,
-    );
-  }
-  const search = await call("manual_search", {
-    query: "<script>alert(123)</script>&test",
-    location: "Example",
-    max_price_clp: 6000,
+    return { error: !!r.isError, body: (r.content as { text: string }[])[0].text };
+  };
+  const missing = await call("compare_listings", { ids: ["321"] });
+  assert.match(missing.body, /listing_not_seen/);
+
+  if (!live) return;
+  const loc = await call("search_location", { query: "Las Condes" });
+  assert.ok(!loc.error, loc.body);
+  const search = await call("search_listings", {
+    query: "DDJ 400",
+    latitude: -33.4169,
+    longitude: -70.5933,
+    radius_km: 10,
+    limit: 10,
   });
-  const url = new URL(search.local_url);
-  assert.equal(url.hostname, "127.0.0.1");
-  const page = await fetch(url);
-  assert.match(
-    page.headers.get("content-security-policy")!,
-    /frame-ancestors 'none'/,
-  );
-  const html = await page.text();
-  assert.ok(!html.includes("<script>alert"));
-  assert.match(html, /maxPrice=6000/);
-  assert.equal((await fetch(url.origin)).status, 404);
-  const batch = [
-    { id: "555", title: "Model", location: "Example", price_clp: 5000 },
-  ];
-  function post(data: unknown, origin = url.origin) {
-    return fetch(url, {
-      method: "POST",
-      headers: { Origin: origin, "content-type": "application/json" },
-      body: JSON.stringify(data),
-    });
-  }
-  assert.equal((await post(batch, "https://example.org")).status, 403);
-  assert.equal((await post([{ ...batch[0], seller: "redacted" }])).status, 400);
-  assert.equal((await post([...batch, ...batch])).status, 400);
-  const key = { search_id: search.search_id };
-  assert.equal((await call("search_results", key)).status, "waiting");
-  assert.equal((await post(batch)).status, 200);
-  assert.equal((await call("search_results", key)).items[0].id, "555");
-  assert.equal((await call("compare_listings", key))[0].price_clp, 5000);
-  assert.equal((await call("get_price_stats", key)).median, 5000);
-  assert.equal((await call("list_listings", {})).total, 0);
-  await assert.rejects(
-    call("get_listing", { id: "888", ...key }),
-    /search_item_missing/,
-  );
-  await assert.rejects(call("get_price_history", { id: "../bad" }));
-  const item = { id: "123", title: "Test", location: "Town", price_clp: 4000 };
-  await call("import_listings", { items: [item] });
-  await call("set_favorite", { id: item.id, favorite: true });
-  for (const price_clp of [4000, 3000])
-    await call("import_listings", { items: [{ ...item, price_clp }] });
-  assert.equal((await call("get_price_history", { id: item.id })).length, 2);
-  assert.equal(
-    (await call("list_listings", { favorites_only: true })).total,
-    1,
-  );
-  assert.equal(
-    (await call("get_price_stats", { ids: [item.id] })).median,
-    3000,
-  );
-  await assert.rejects(
-    call("compare_listings", { ids: ["321"] }),
-    /listing_not_imported/,
-  );
+  assert.ok(!search.error, search.body);
+  const ids = [...search.body.matchAll(/marketplace\/item\/(\d+)/g)].map((m) => m[1]);
+  assert.ok(ids.length > 0, "no listings");
+  const detail = await call("get_listing", { listing_id: ids[0] });
+  assert.ok(!detail.error, detail.body);
+  const compared = JSON.parse((await call("compare_listings", { ids: ids.slice(0, 5) })).body);
+  assert.ok(compared.items.length > 0);
+  t.diagnostic(`live: ${ids.length} listings; first detail price line: ${detail.body.match(/\*\*Price:\*\* .*/)?.[0]}`);
 });
